@@ -6,7 +6,7 @@ from netmiko import ConnectHandler, NetmikoAuthenticationException, NetmikoTimeo
 
 import drift
 from api import api as api_blueprint
-from audit import audit_config
+from audit import SUPPORTED_PLATFORMS, audit_config
 from config import SECRET_KEY
 from models import (
     add_backup,
@@ -63,7 +63,10 @@ def device_detail(device_id):
         online_count = sum(1 for r in history if r['status'] == 'online')
         uptime = round(online_count / len(history) * 100, 1)
 
-    return render_template('device_detail.html', device=device, history=history, uptime=uptime)
+    return render_template(
+        'device_detail.html', device=device, history=history, uptime=uptime,
+        audit_supported=device['netmiko_device_type'] in SUPPORTED_PLATFORMS,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -338,6 +341,13 @@ def device_audit(device_id):
     if not device:
         flash('Device not found.', 'danger')
         return redirect(url_for('dashboard'))
+
+    # The rules target Cisco IOS / IOS XE syntax only (audit.SUPPORTED_PLATFORMS).
+    # Refuse any other platform instead of reporting a score that means nothing.
+    if device['netmiko_device_type'] not in SUPPORTED_PLATFORMS:
+        flash('The compliance audit covers Cisco IOS and IOS XE only. '
+              'It is not available for this device.', 'warning')
+        return redirect(url_for('device_detail', device_id=device_id))
 
     backup = get_latest_backup(device_id)
 

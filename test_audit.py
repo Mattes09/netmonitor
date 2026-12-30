@@ -181,6 +181,110 @@ def test_split_range_vty_transport_all_detected():
 
 
 # ---------------------------------------------------------------------------
+# Boundary inputs: missing configuration, missing parts, same configuration
+# in a different structure. Tests named test_limit_* pin down behaviour that
+# is a known limit of matching single lines of text; they document it so a
+# change to it is deliberate.
+# ---------------------------------------------------------------------------
+
+def _statuses(config_text):
+    """Map rule id -> 'pass' / 'fail' for *config_text*."""
+    results, _ = audit_config(config_text)
+    return {r['id']: r['status'] for r in results}
+
+
+_PRESENCE_RULES = {r['id'] for r in COMPLIANCE_RULES if r['check'] == 'must_contain'}
+_ABSENCE_RULES = {r['id'] for r in COMPLIANCE_RULES if r['check'] == 'must_not_contain'}
+
+
+def test_limit_empty_text_scores_50():
+    """Empty input: every presence rule fails, every absence rule passes.
+
+    The absence rules pass because there is nothing to find, so an empty text
+    scores 50%, not 0%. The capture route rejects output this short, so the
+    case cannot reach the audit through the application.
+    """
+    for text in ('', '\n\n', BARE):
+        statuses = _statuses(text)
+        assert all(statuses[i] == 'fail' for i in _PRESENCE_RULES), text
+        assert all(statuses[i] == 'pass' for i in _ABSENCE_RULES), text
+        assert audit_config(text)[1]['score'] == 50
+
+
+def test_missing_vty_block_fails_ssh_rule():
+    without_vty = HARDENED_SAMPLE.replace(
+        'line vty 0 4\n transport input ssh\n login local\n', '')
+    assert without_vty != HARDENED_SAMPLE
+    statuses = _statuses(without_vty)
+    assert statuses[ID_VTY_SSH] == 'fail'
+    assert [i for i, s in statuses.items() if s == 'fail'] == [ID_VTY_SSH]
+    assert audit_config(without_vty)[1]['score'] == 90
+
+
+def test_limit_truncated_capture_hides_violations():
+    """A capture cut off before the VTY lines loses the violations in them.
+
+    WEAK_SAMPLE scores 20% in full. Cut before `line vty`, the telnet and
+    `transport input all` rules pass, and the score rises to 40%. The score of
+    a truncated capture is therefore an upper bound for the absence rules.
+    """
+    truncated = WEAK_SAMPLE[:WEAK_SAMPLE.index('line vty')]
+    assert_pass(truncated, ID_NO_TELNET)
+    assert_pass(truncated, ID_NO_TRANSPORT_ALL)
+    assert audit_config(truncated)[1]['score'] == 40
+
+
+def test_line_order_does_not_change_verdicts():
+    for sample in (WEAK_SAMPLE, HARDENED_SAMPLE):
+        reordered = '\n'.join(reversed(sample.splitlines())) + '\n'
+        assert reordered != sample
+        assert _statuses(reordered) == _statuses(sample)
+
+
+def test_line_endings_and_trailing_spaces_do_not_change_verdicts():
+    for sample in (WEAK_SAMPLE, HARDENED_SAMPLE):
+        crlf = sample.replace('\n', '\r\n')
+        trailing = '\n'.join(line + '  ' for line in sample.splitlines()) + '\n'
+        assert _statuses(crlf) == _statuses(sample)
+        assert _statuses(trailing) == _statuses(sample)
+
+
+def test_capture_header_does_not_change_verdicts():
+    header = 'Building configuration...\n\nCurrent configuration : 7412 bytes\n!\n'
+    for sample in (WEAK_SAMPLE, HARDENED_SAMPLE):
+        assert _statuses(header + sample) == _statuses(sample)
+
+
+def test_remote_syslog_vrf_and_ipv6_forms():
+    assert_pass('logging host 10.0.0.100 vrf Mgmt-intf', ID_LOGGING_CONFIGURED)
+    assert_pass('logging host ipv6 2001:db8::50', ID_LOGGING_CONFIGURED)
+
+
+def test_limit_vty_range_without_transport_line_not_detected():
+    """SSH on one VTY range, no `transport input` line on the other: passes.
+
+    The rule is satisfied by one matching line anywhere in the text; it does
+    not check VTY ranges one by one.
+    """
+    config = HARDENED_SAMPLE.replace(
+        ' login local\n', ' login local\nline vty 5 15\n login local\n')
+    assert config != HARDENED_SAMPLE
+    assert_pass(config, ID_VTY_SSH)
+    assert audit_config(config)[1]['score'] == 100
+
+
+def test_limit_non_canonical_text_fails_presence_rules():
+    """Abbreviated or upper-case commands are not recognised.
+
+    IOS prints `show running-config` in one canonical form (full keywords,
+    lower case), so these variants arise only in hand-edited text.
+    """
+    assert_fail('serv password-enc', ID_SVC_PASSWORD_ENCRYPTION)
+    assert_fail('line vty 0 4\n trans in ssh', ID_VTY_SSH)
+    assert_fail(HARDENED_SAMPLE.upper(), ID_ENABLE_SECRET)
+
+
+# ---------------------------------------------------------------------------
 # Self-test regression guard
 # ---------------------------------------------------------------------------
 
@@ -263,6 +367,24 @@ def test_drift_direction_old_to_new():
     result = compute_drift("a\nb\n", "a\nb\nc\n")
     assert result['added'] == 1
     assert result['removed'] == 0
+
+
+def test_drift_empty_inputs():
+    assert compute_drift('', '')['identical'] is True
+    result = compute_drift('', DRIFT_OLD)
+    assert (result['added'], result['removed']) == (4, 0)
+
+
+def test_drift_line_endings_ignored():
+    assert compute_drift(DRIFT_OLD, DRIFT_OLD.replace('\n', '\r\n'))['identical'] is True
+
+
+def test_limit_drift_reports_reordered_lines_as_change():
+    """The same lines in a different order are reported as removed and added."""
+    reordered = '\n'.join(reversed(DRIFT_OLD.splitlines())) + '\n'
+    result = compute_drift(DRIFT_OLD, reordered)
+    assert result['identical'] is False
+    assert result['added'] == result['removed'] and result['added'] > 0
 
 
 # ---------------------------------------------------------------------------

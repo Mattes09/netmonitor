@@ -8,6 +8,16 @@ be imported by the Flask app or run directly for an offline self-test:
 import re
 
 # ---------------------------------------------------------------------------
+# Supported platforms
+# ---------------------------------------------------------------------------
+# The rules below are written in Cisco IOS / IOS XE `show running-config`
+# syntax. A configuration from another platform (NX-OS, IOS XR, ASA, EOS,
+# Junos) would still be scored, but the score would say nothing about that
+# device, so the audit is offered only for these Netmiko driver ids.
+
+SUPPORTED_PLATFORMS = ('cisco_ios', 'cisco_xe')
+
+# ---------------------------------------------------------------------------
 # Rule definitions
 # ---------------------------------------------------------------------------
 # check semantics:
