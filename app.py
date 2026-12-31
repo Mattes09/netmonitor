@@ -23,9 +23,7 @@ from models import (
     update_device,
     validate_device_data,
 )
-# Aliased: the route view below is also named delete_device, and the route's
-# `def` rebinds the module global — without the alias the in-route call would
-# resolve to the view itself and recurse infinitely.
+# Aliased because a route below is also named delete_device.
 from models import delete_device as delete_device_record
 from monitor import check_host, start_monitor
 
@@ -132,11 +130,11 @@ def edit_device(device_id):
         ssh_username        = request.form.get('ssh_username', '').strip() or None
         netmiko_device_type = request.form.get('netmiko_device_type', '').strip() or None
 
-        # Blank password field = keep the existing password (form never pre-fills it).
+        # A blank field keeps the stored password.
         pw_input = request.form.get('ssh_password', '').strip()
         ssh_password = pw_input if pw_input else device['ssh_password']
 
-        # Blank enable-secret field = keep the existing secret (form never pre-fills it).
+        # A blank field keeps the stored secret.
         es_input = request.form.get('enable_secret', '').strip()
         enable_secret = es_input if es_input else device['enable_secret']
 
@@ -196,10 +194,7 @@ def check_device(device_id):
         add_ping_result(device_id, status, response_time)
         level = 'success' if status == 'online' else 'warning'
         rt_str = f' — {response_time} ms' if response_time is not None else ''
-        # The flash banner no longer trusts raw HTML (see base.html), so this is
-        # the one message that opts back into markup deliberately: Markup.format
-        # keeps the static <strong> wrapper trusted while escaping every
-        # substituted value — including the user-supplied device name.
+        # Markup.format escapes the inserted values.
         flash(Markup('{name} is <strong>{status}</strong>{rt}').format(
             name=device['name'], status=status, rt=rt_str), level)
 
@@ -211,9 +206,7 @@ def check_device(device_id):
 # ---------------------------------------------------------------------------
 
 def _ssh_connect(device):
-    """Return a Netmiko ConnectHandler for *device* in privileged EXEC, or
-    raise on failure. enable() only elevates the read session; it does not
-    modify the device."""
+    """Open an SSH session to the device in privileged EXEC mode."""
     conn = ConnectHandler(
         device_type=device['netmiko_device_type'],
         host=device['ip_address'],
@@ -342,8 +335,6 @@ def device_audit(device_id):
         flash('Device not found.', 'danger')
         return redirect(url_for('dashboard'))
 
-    # The rules target Cisco IOS / IOS XE syntax only (audit.SUPPORTED_PLATFORMS).
-    # Refuse any other platform instead of reporting a score that means nothing.
     if device['netmiko_device_type'] not in SUPPORTED_PLATFORMS:
         flash('The compliance audit covers Cisco IOS and IOS XE only. '
               'It is not available for this device.', 'warning')
@@ -368,19 +359,12 @@ def device_audit(device_id):
 
 @app.route('/device/<int:device_id>/drift')
 def device_drift(device_id):
-    """Compare two of a device's stored config backups and show what changed.
-
-    Read-only: it diffs two already-captured backups and never contacts the
-    device. ?from=<older id>&to=<newer id> select the pair; both default to the
-    two most recent backups when missing or invalid.
-    """
+    """Compare two stored backups of a device."""
     device = get_device(device_id)
     if not device:
         flash('Device not found.', 'danger')
         return redirect(url_for('dashboard'))
 
-    # Summaries only (id, created_at, size) — never the full config_text — to
-    # populate the two selectors and compute the defaults.
     backups = get_backups(device_id)
     if len(backups) < 2:
         return render_template(
@@ -392,10 +376,7 @@ def device_drift(device_id):
     from_id = request.args.get('from', type=int)
     to_id = request.args.get('to', type=int)
 
-    # get_backup is scoped to BOTH device_id and backup_id, so it returns None
-    # for a missing, non-existent or foreign id — that scoping is the security
-    # check. Any such id falls back to a default: from = second newest (older),
-    # to = newest (newer), so the diff reads older -> newer.
+    # Missing or invalid ids fall back to the two newest backups.
     old_row = get_backup(device_id, from_id)
     if old_row is None:
         from_id = backups[1]['id']

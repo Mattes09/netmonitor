@@ -14,20 +14,7 @@ def get_db():
 
 
 def get_all_devices(sort_key='id'):
-    """Return all devices with their latest ping status, sorted by *sort_key*.
-
-    LEFT JOINs each device to its most recent ping_history row, so devices
-    with no ping history are still returned (with a null status). Selects
-    every device column (d.*) plus the latest status, response_time and
-    checked_at — the shared "list devices" query used by the dashboard and
-    the JSON API.
-
-    sort_key is mapped through a whitelist to a safe ORDER BY fragment. An
-    ORDER BY column name cannot be a bound (?) parameter, so the user's input
-    is used only as a dictionary key — never interpolated into SQL — and any
-    unrecognised key falls back to 'id'. This is the safe way to do dynamic
-    sorting: values are parameterized, identifiers are whitelisted.
-    """
+    """Return all devices with their latest ping status."""
     sort_columns = {
         'id':     'd.id',
         'name':   'd.name COLLATE NOCASE',
@@ -72,18 +59,14 @@ def _is_valid_address(value):
     labels = value.split('.')
     if not all(_HOSTNAME_LABEL.match(label) for label in labels):
         return False
-    # Reject IP-like strings whose last label is all digits (e.g. 1.2.3.4.5).
+    # Reject IP-like strings such as 1.2.3.4.5.
     if labels[-1].isdigit():
         return False
     return True
 
 
 def validate_device_data(data):
-    """Validate device *data*; return a list of error strings ([] = valid).
-
-    Only name and ip_address are required — SSH fields and the Netmiko driver
-    are optional.
-    """
+    """Return a list of error strings; an empty list means the data is valid."""
     errors = []
     if not (data.get('name') or '').strip():
         errors.append('Device name is required.')
@@ -101,13 +84,7 @@ def validate_device_data(data):
 
 
 def create_device(data):
-    """Insert a new device from *data* and return its new id.
-
-    *data* is a dict with keys: name, ip_address, device_type, ssh_username,
-    ssh_password, enable_secret (optional), netmiko_device_type (some values may be None).
-    sqlite3 errors (e.g. a duplicate ip_address UNIQUE violation) propagate to
-    the caller.
-    """
+    """Insert a new device and return its id."""
     conn = get_db()
     cursor = conn.execute(
         'INSERT INTO devices '
@@ -130,11 +107,7 @@ def create_device(data):
 
 
 def update_device(device_id, data):
-    """Update all seven columns of the device with *device_id* from *data*.
-
-    sqlite3 errors (e.g. a duplicate ip_address UNIQUE violation) propagate to
-    the caller. Symmetric with create_device.
-    """
+    """Update all editable columns of a device."""
     conn = get_db()
     conn.execute(
         'UPDATE devices SET '
@@ -157,11 +130,7 @@ def update_device(device_id, data):
 
 
 def delete_device(device_id):
-    """Delete the device with *device_id*.
-
-    Child rows in ping_history and config_backups are removed automatically by
-    the ON DELETE CASCADE foreign keys.
-    """
+    """Delete a device together with its history and backups."""
     conn = get_db()
     conn.execute('DELETE FROM devices WHERE id = ?', (device_id,))
     conn.commit()
@@ -177,12 +146,7 @@ def get_device(device_id):
 
 
 def get_ping_history(device_id, limit=100):
-    """Return a device's ping_history rows, newest first, capped at *limit*.
-
-    Mirrors the device-detail view (last 100, newest first). The cap keeps
-    responses bounded — ping_history grows by roughly one row per device per
-    minute. Returns a list of Row.
-    """
+    """Return a device's latest ping results, newest first."""
     conn = get_db()
     rows = conn.execute(
         'SELECT id, status, response_time, checked_at '
@@ -195,11 +159,7 @@ def get_ping_history(device_id, limit=100):
 
 
 def add_ping_result(device_id, status, response_time):
-    """Insert one ping result for *device_id*.
-
-    checked_at is left to its DEFAULT CURRENT_TIMESTAMP — never set explicitly —
-    matching the manual-check and background-monitor inserts. Commits, no return.
-    """
+    """Store one ping result."""
     conn = get_db()
     conn.execute(
         'INSERT INTO ping_history (device_id, status, response_time) VALUES (?, ?, ?)',
@@ -210,11 +170,7 @@ def add_ping_result(device_id, status, response_time):
 
 
 def get_backups(device_id):
-    """Return a device's config_backups, newest first (summary only).
-
-    Selects id, created_at and length(config_text) AS size — NOT the full
-    config_text, so a backup listing stays small. Returns a list of Row.
-    """
+    """Return a device's backups, newest first, without the config text."""
     conn = get_db()
     rows = conn.execute(
         'SELECT id, created_at, length(config_text) AS size '
@@ -227,12 +183,7 @@ def get_backups(device_id):
 
 
 def get_backup(device_id, backup_id):
-    """Return one config backup scoped to BOTH device_id and backup_id.
-
-    Scoping to the device id means another device's backup cannot be read by
-    guessing the backup id. Selects id, created_at and the full config_text.
-    Returns a Row, or None if not found.
-    """
+    """Return one backup of the given device, or None."""
     conn = get_db()
     row = conn.execute(
         'SELECT id, created_at, config_text '
@@ -244,12 +195,7 @@ def get_backup(device_id, backup_id):
 
 
 def add_backup(device_id, config_text):
-    """Insert one config backup for *device_id* and return the new row.
-
-    created_at is left to its DEFAULT CURRENT_TIMESTAMP. Returns the full new
-    row (SELECT *: id, device_id, config_text, created_at) so the caller can
-    render it immediately — backup_detail.html shows config_text and created_at.
-    """
+    """Store a config backup and return the new row."""
     conn = get_db()
     cursor = conn.execute(
         'INSERT INTO config_backups (device_id, config_text) VALUES (?, ?)',
@@ -265,12 +211,7 @@ def add_backup(device_id, config_text):
 
 
 def get_latest_backup(device_id):
-    """Return a device's single most recent config backup, or None.
-
-    The created_at DESC, id DESC tie-break makes "latest" deterministic when two
-    backups share a created_at timestamp — the audit view relies on it. Selects
-    the full row (SELECT *), including config_text, for the audit.
-    """
+    """Return a device's most recent backup, or None."""
     conn = get_db()
     row = conn.execute(
         'SELECT * FROM config_backups WHERE device_id = ? '
@@ -334,9 +275,7 @@ def init_db():
         )
     ''')
 
-    # Indexes for the per-device, newest-first lookups (latest ping / latest
-    # backup, history listings). IF NOT EXISTS makes this self-migrating: an
-    # existing database gains both indexes on the next start.
+    # Indexes for the newest-first lookups per device
     c.execute('''
         CREATE INDEX IF NOT EXISTS idx_ping_history_device_time
             ON ping_history (device_id, checked_at)
@@ -366,7 +305,6 @@ def seed_devices():
             ]
         )
         # Cisco DevNet Sandbox — SSH-capable device
-        # NOTE: In production, ssh_password should be stored encrypted (e.g. with cryptography.fernet)
         c.execute(
             'INSERT INTO devices '
             '(name, ip_address, device_type, ssh_username, ssh_password, netmiko_device_type) '

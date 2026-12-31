@@ -3,9 +3,6 @@
 
 {% block content %}
 <style>
-  /* Per-line diff view: monospace, each line keeps its own background so
-     additions/removals stand out. Long config lines wrap rather than scroll
-     sideways, mirroring the backup detail view. */
   .drift-diff { font-family: var(--bs-font-monospace); font-size: .85rem;
                 max-height: 70vh; overflow-y: auto; background: #fff; }
   .drift-line { white-space: pre-wrap; word-break: break-all;
@@ -90,8 +87,7 @@
     <span class="badge bg-danger fs-6">&minus;{{ result.removed }} lines removed</span>
   </div>
 
-  <!-- Diff. Every config line is emitted through Jinja2 autoescaping (no
-       | safe filter anywhere) — backups can contain arbitrary characters. -->
+  <!-- Diff -->
   <div class="card shadow-sm">
     <div class="card-header bg-white">
       <strong><i class="bi bi-file-diff me-2"></i>Differences</strong>

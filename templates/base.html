@@ -58,10 +58,7 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 
 <script>
-  // Shared loading-state handler. Any <button data-loading="Label…"> inside a
-  // submitted form is disabled and shows a spinner with that label on submit.
-  // Buttons WITHOUT the data-loading attribute (e.g. Delete, which uses a
-  // confirm() dialog) are intentionally left untouched.
+  // Disable the submitted button and show a spinner
   document.querySelectorAll('form').forEach(form => {
     form.addEventListener('submit', function () {
       const btn = this.querySelector('button[data-loading]');
@@ -73,11 +70,7 @@
     });
   });
 
-  // Delete-confirmation handler. The device name is read from the form's
-  // data-name attribute (HTML-escaped by Jinja, so safe) instead of being
-  // interpolated into inline JS, where a name like '); alert(1); // could break
-  // out of the confirm() string. Delete buttons deliberately have no
-  // data-loading, so they keep this confirm() guard rather than the spinner.
+  // Ask for confirmation before deleting a device
   document.querySelectorAll('form[data-name]').forEach(form => {
     form.addEventListener('submit', function (e) {
       if (!confirm('Delete ' + this.getAttribute('data-name') + '?')) {

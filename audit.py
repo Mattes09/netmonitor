@@ -1,31 +1,18 @@
-"""Rule-based configuration compliance audit engine.
-
-Standalone module — depends only on the Python standard library so it can
-be imported by the Flask app or run directly for an offline self-test:
-
-    python audit.py
-"""
+"""Rule-based configuration audit for Cisco IOS and IOS XE."""
 import re
 
 # ---------------------------------------------------------------------------
 # Supported platforms
 # ---------------------------------------------------------------------------
-# The rules below are written in Cisco IOS / IOS XE `show running-config`
-# syntax. A configuration from another platform (NX-OS, IOS XR, ASA, EOS,
-# Junos) would still be scored, but the score would say nothing about that
-# device, so the audit is offered only for these Netmiko driver ids.
+# The rules are written in Cisco IOS / IOS XE syntax.
 
 SUPPORTED_PLATFORMS = ('cisco_ios', 'cisco_xe')
 
 # ---------------------------------------------------------------------------
 # Rule definitions
 # ---------------------------------------------------------------------------
-# check semantics:
-#   must_contain     -> pass if the pattern matches anywhere in the config
-#   must_not_contain -> pass if the pattern matches nowhere in the config
-#
-# Patterns are matched with re.MULTILINE so ^ anchors to the start of each
-# line — e.g. `^ip http server` must NOT match the line `no ip http server`.
+# must_contain passes if the pattern is found, must_not_contain if it is not.
+# ^ matches the start of each line (re.MULTILINE).
 
 COMPLIANCE_RULES = [
     {
@@ -107,10 +94,7 @@ COMPLIANCE_RULES = [
         'category': 'Logging & time',
         'severity': 'low',
         'check': 'must_contain',
-        # Require a real remote syslog destination: `logging host <addr>` or the
-        # older bare `logging <IP>`. Must NOT pass on local-only logging such as
-        # `logging console/buffered/monitor/trap`, which configure on-box output
-        # or severity, not a remote collector.
+        # Remote destinations only; local logging does not count.
         'pattern': r'^logging\s+(host\s+\S+|\d{1,3}(\.\d{1,3}){3})\b',
         'remediation': 'Configure a remote syslog destination, e.g. `logging host 192.0.2.50`.',
     },
@@ -140,11 +124,7 @@ def _matched_line(config_text, match):
 
 
 def audit_config(config_text):
-    """Run all COMPLIANCE_RULES against *config_text*.
-
-    Returns (results, summary) where results is a list of per-rule dicts
-    and summary holds the aggregate counts and compliance score.
-    """
+    """Run all rules on config_text and return (results, summary)."""
     results = []
     for rule in COMPLIANCE_RULES:
         flags = re.MULTILINE

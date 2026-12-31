@@ -1,14 +1,4 @@
-"""Tests for the audit (audit.py) and drift (drift.py) engines.
-
-Standard-library only, like the modules under test. Runs either way::
-
-    python test_audit.py     # built-in runner, prints PASS/FAIL per test
-    pytest test_audit.py     # optional, if pytest happens to be installed
-
-The rule ids used here are read from COMPLIANCE_RULES itself (see the ID_*
-constants below), so a renamed rule fails loudly at import time rather than
-silently skipping a check.
-"""
+"""Unit tests for the audit and drift engines. Run: python3 test_audit.py"""
 import json
 
 from audit import audit_config, COMPLIANCE_RULES, WEAK_SAMPLE, HARDENED_SAMPLE
@@ -63,9 +53,7 @@ def assert_fail(config_text, rule_id):
     )
 
 
-# A config that contains none of the audited constructs — the "absent" case
-# for every must_contain rule and the passing case for every must_not_contain
-# rule.
+# Contains none of the audited settings
 BARE = "hostname bare-router\n!\nend\n"
 
 
@@ -113,14 +101,14 @@ def test_http_server_disabled():
 
 
 def test_http_server_negation_anchor():
-    """`no ip http server` must PASS — the ^ anchor is the whole point."""
+    """`no ip http server` must pass."""
     assert_pass("no ip http server", ID_HTTP_SERVER_DISABLED)
     assert_pass("no ip http server\nno ip http secure-server\n", ID_HTTP_SERVER_DISABLED)
 
 
 def test_snmp_default_communities():
     assert_fail("snmp-server community public RO", ID_SNMP_NO_DEFAULT_COMM)
-    # The rule carries ignorecase, so the uppercase form must fail too.
+    # Upper case must fail too.
     assert_fail("snmp-server community PUBLIC RO", ID_SNMP_NO_DEFAULT_COMM)
     assert_fail("snmp-server community private RW", ID_SNMP_NO_DEFAULT_COMM)
     assert_pass("snmp-server community Zx91-mgmt RO", ID_SNMP_NO_DEFAULT_COMM)
@@ -129,9 +117,9 @@ def test_snmp_default_communities():
 
 def test_remote_syslog():
     assert_pass("logging host 10.0.0.100", ID_LOGGING_CONFIGURED)
-    # The older bare form `logging <IP>` is also a real remote destination.
+    # Older form without `host`
     assert_pass("logging 10.0.0.100", ID_LOGGING_CONFIGURED)
-    # Local-only logging must NOT satisfy the rule.
+    # Local logging does not satisfy the rule.
     local_only = (
         "logging buffered 64000\n"
         "logging console critical\n"
@@ -166,11 +154,7 @@ SPLIT_VTY_ALL = (
 
 
 def test_split_range_vty_telnet_detected():
-    """SSH present on 0-4 but telnet on 5-15: SSH rule passes, telnet rule fails.
-
-    Neither rule alone describes the device correctly — the insecure state is
-    caught only by the pairing of the must_contain and must_not_contain rules.
-    """
+    """SSH on VTY 0-4 and Telnet on 5-15: the SSH rule passes, the Telnet rule fails."""
     assert_pass(SPLIT_VTY, ID_VTY_SSH)
     assert_fail(SPLIT_VTY, ID_NO_TELNET)
 
@@ -181,10 +165,7 @@ def test_split_range_vty_transport_all_detected():
 
 
 # ---------------------------------------------------------------------------
-# Boundary inputs: missing configuration, missing parts, same configuration
-# in a different structure. Tests named test_limit_* pin down behaviour that
-# is a known limit of matching single lines of text; they document it so a
-# change to it is deliberate.
+# Missing, partial and restructured input (test_limit_*: known limits)
 # ---------------------------------------------------------------------------
 
 def _statuses(config_text):
@@ -198,12 +179,7 @@ _ABSENCE_RULES = {r['id'] for r in COMPLIANCE_RULES if r['check'] == 'must_not_c
 
 
 def test_limit_empty_text_scores_50():
-    """Empty input: every presence rule fails, every absence rule passes.
-
-    The absence rules pass because there is nothing to find, so an empty text
-    scores 50%, not 0%. The capture route rejects output this short, so the
-    case cannot reach the audit through the application.
-    """
+    """Empty text scores 50%: a prohibition passes when there is nothing to search."""
     for text in ('', '\n\n', BARE):
         statuses = _statuses(text)
         assert all(statuses[i] == 'fail' for i in _PRESENCE_RULES), text
@@ -222,12 +198,7 @@ def test_missing_vty_block_fails_ssh_rule():
 
 
 def test_limit_truncated_capture_hides_violations():
-    """A capture cut off before the VTY lines loses the violations in them.
-
-    WEAK_SAMPLE scores 20% in full. Cut before `line vty`, the telnet and
-    `transport input all` rules pass, and the score rises to 40%. The score of
-    a truncated capture is therefore an upper bound for the absence rules.
-    """
+    """A capture cut off before the VTY lines hides the violations in them."""
     truncated = WEAK_SAMPLE[:WEAK_SAMPLE.index('line vty')]
     assert_pass(truncated, ID_NO_TELNET)
     assert_pass(truncated, ID_NO_TRANSPORT_ALL)
@@ -261,11 +232,7 @@ def test_remote_syslog_vrf_and_ipv6_forms():
 
 
 def test_limit_vty_range_without_transport_line_not_detected():
-    """SSH on one VTY range, no `transport input` line on the other: passes.
-
-    The rule is satisfied by one matching line anywhere in the text; it does
-    not check VTY ranges one by one.
-    """
+    """A VTY range without a `transport input` line is not detected."""
     config = HARDENED_SAMPLE.replace(
         ' login local\n', ' login local\nline vty 5 15\n login local\n')
     assert config != HARDENED_SAMPLE
@@ -274,11 +241,7 @@ def test_limit_vty_range_without_transport_line_not_detected():
 
 
 def test_limit_non_canonical_text_fails_presence_rules():
-    """Abbreviated or upper-case commands are not recognised.
-
-    IOS prints `show running-config` in one canonical form (full keywords,
-    lower case), so these variants arise only in hand-edited text.
-    """
+    """Abbreviated or upper-case commands are not recognised."""
     assert_fail('serv password-enc', ID_SVC_PASSWORD_ENCRYPTION)
     assert_fail('line vty 0 4\n trans in ssh', ID_VTY_SSH)
     assert_fail(HARDENED_SAMPLE.upper(), ID_ENABLE_SECRET)

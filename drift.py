@@ -1,38 +1,9 @@
-"""Configuration drift detection between two stored config backups.
-
-Standalone module — depends only on the Python standard library (``difflib``)
-so it can be imported by the Flask app / API or run directly for an offline
-self-test:
-
-    python drift.py
-
-It is read-only and pure: a single function over two strings. It never touches
-the database or a device — the caller fetches the two backups and passes their
-config text in.
-"""
+"""Configuration drift between two stored backups."""
 import difflib
 
 
 def compute_drift(old_text, new_text):
-    """Compute the line-level drift between two configuration backups.
-
-    Convention: *old_text* is the OLDER backup and *new_text* the NEWER one,
-    so the unified diff reads older -> newer.
-
-    Returns a dict::
-
-        {
-          "identical": bool,   # True when added == 0 and removed == 0
-          "added": int,        # count of added (+) lines
-          "removed": int,      # count of removed (-) lines
-          "lines": [ {"kind": ..., "text": ...}, ... ],
-        }
-
-    where ``kind`` is one of ``"add"``, ``"remove"``, ``"context"`` or
-    ``"hunk"`` (the ``@@ ... @@`` header). The leading ``+``/``-``/space diff
-    marker is stripped into ``kind``; ``text`` holds the line content. The
-    ``---`` / ``+++`` file-header lines are dropped — they add no value here.
-    """
+    """Compare two configurations line by line; old_text is the older backup."""
     added = 0
     removed = 0
     lines = []
@@ -43,11 +14,6 @@ def compute_drift(old_text, new_text):
         lineterm='',
     )
 
-    # unified_diff emits the two ---/+++ file headers exactly once, immediately
-    # before the first @@ hunk. Skipping everything until the first hunk drops
-    # those headers without misclassifying a real config line that happens to
-    # start with '---'/'+++' (such a line only ever appears inside a hunk, with
-    # its own leading -/+ marker).
     in_hunk = False
     for line in diff:
         if line.startswith('@@'):
@@ -62,7 +28,6 @@ def compute_drift(old_text, new_text):
             removed += 1
             lines.append({'kind': 'remove', 'text': line[1:]})
         else:
-            # Context lines carry a single leading space marker.
             text = line[1:] if line.startswith(' ') else line
             lines.append({'kind': 'context', 'text': text})
 

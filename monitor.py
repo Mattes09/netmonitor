@@ -19,10 +19,10 @@ def ping_host(ip_address):
     if system == 'windows':
         cmd = ['ping', '-n', '1', '-w', '2000', ip_address]
     elif system == 'darwin':
-        # macOS: -t sets timeout in seconds, no -W confusion
+        # macOS: -t is the timeout in seconds
         cmd = ['ping', '-c', '1', '-t', '3', ip_address]
     else:
-        # Linux: -W timeout in seconds
+        # Linux: -W is the timeout in seconds
         cmd = ['ping', '-c', '1', '-W', '3', ip_address]
 
     try:
@@ -53,15 +53,11 @@ def tcp_check(host, port=22, timeout=5):
 
 
 def check_host(ip_address):
-    """Check host reachability: ICMP ping first, TCP port 22 as fallback.
-
-    Returns (status, response_time_ms | None).
-    """
+    """Check reachability: ICMP ping first, then TCP port 22."""
     status, response_time = ping_host(ip_address)
     if status == 'online':
         return status, response_time
 
-    # ICMP failed — fall back to TCP port 22
     print(f'[monitor] ICMP ping failed for {ip_address}, falling back to TCP port 22')
     tcp_ok, tcp_time = tcp_check(ip_address)
     if tcp_ok:
@@ -87,10 +83,10 @@ def check_all_devices():
             )
             conn.commit()
         except sqlite3.IntegrityError:
-            # Device was deleted mid-cycle (FOREIGN KEY constraint failed). Expected.
+            # Device deleted mid-cycle; the insert is rejected.
             print(f'[monitor] device {device["id"]} no longer exists, skipping')
         except Exception as exc:
-            # e.g. OperationalError 'database is locked' — transient, keep going.
+            # Transient failure, e.g. a locked database.
             print(f'[monitor] failed to record ping for device {device["id"]}: {exc}')
         finally:
             conn.close()
@@ -106,7 +102,7 @@ def _monitor_loop():
 
 
 def start_monitor():
-    """Start the background monitoring thread (daemon — exits with app)."""
+    """Start the background monitoring thread."""
     global _monitor_thread
     if _monitor_thread is not None and _monitor_thread.is_alive():
         return
